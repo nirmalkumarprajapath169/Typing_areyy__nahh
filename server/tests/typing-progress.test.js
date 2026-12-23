@@ -132,11 +132,19 @@ test('race again selects a hidden, non-repeating passage for three English and C
 
       const hostFinishedP = event(host, 'player-finished', player => player.playerId === host.id);
       const guestFinishedP = event(host, 'player-finished', player => player.playerId === guest.id);
-      const completedP = event(host, 'race-completed');
+      let roomCompleted = false;
+      const completedP = event(host, 'race-completed').then(payload => { roomCompleted = true; return payload; });
       host.emit('typing-progress', { typed: startedHost.passage });
+      await hostFinishedP;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(roomCompleted, false, 'the first finisher must not end the room or reveal a winner');
       guest.emit('typing-progress', { typed: startedGuest.passage });
-      await Promise.all([hostFinishedP, guestFinishedP]);
-      await completedP;
+      await guestFinishedP;
+      const result = await completedP;
+      for (const [index, player] of result.leaderboard.entries()) {
+        assert.equal(player.rank, index + 1);
+        assert.equal(player.score, player.wpm * (player.accuracy / 100));
+      }
 
       if (race < 2) {
         const hostAgainP = event(host, 'race-again');
