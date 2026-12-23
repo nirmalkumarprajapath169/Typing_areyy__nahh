@@ -30,6 +30,7 @@ test('interleaved players keep typing after the other player updates or finishes
   const [host, guest] = clients;
   const createdP = event(host, 'room-created'); host.emit('create-room', { name: 'Host' });
   const created = await createdP;
+  assert.equal(created.room.settings.mode, 'English');
   const joinedP = event(guest, 'room-joined'); guest.emit('join-room', { name: 'Guest', roomCode: created.room.code }); await joinedP;
   for (const client of clients) { const update = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready); client.emit('player-ready', true); await update; }
   const countdownP = event(host, 'countdown-started'); host.emit('start-race');
@@ -55,5 +56,30 @@ test('interleaved players keep typing after the other player updates or finishes
     const secondFinished = event(host, 'player-finished', player => player.playerId === second.id);
     second.emit('typing-progress', { typed: passage }); await secondFinished;
     if (first === host) await startNextRace();
+  }
+  const codeRoomP = event(host, 'room-created');
+  host.emit('create-room', { name: 'Host', mode: 'Code', language: 'Python' });
+  const codeRoom = await codeRoomP;
+  assert.equal(codeRoom.room.settings.mode, 'Code');
+  assert.equal(codeRoom.room.settings.language, 'Python');
+  assert.match(codeRoom.room.passage, /\n/);
+  const codeJoinP = event(guest, 'room-joined');
+  guest.emit('join-room', { name: 'Guest', roomCode: codeRoom.room.code });
+  const joinedCode = await codeJoinP;
+  assert.equal(joinedCode.room.passage, codeRoom.room.passage);
+  assert.deepEqual(joinedCode.room.settings, codeRoom.room.settings);
+  for (const client of clients) {
+    const readyP = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready);
+    client.emit('player-ready', true);
+    await readyP;
+  }
+  const codeStartP = event(host, 'race-started');
+  host.emit('start-race');
+  await codeStartP;
+  await new Promise(resolve => setTimeout(resolve, 3100));
+  for (const client of clients) {
+    const finishedP = event(host, 'player-finished', player => player.playerId === client.id);
+    client.emit('typing-progress', { typed: codeRoom.room.passage });
+    await finishedP;
   }
 });
