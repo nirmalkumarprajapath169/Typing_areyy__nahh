@@ -8,7 +8,7 @@ const socket = io(import.meta.env.VITE_SOCKET_URL || 'https://typing-arena-backe
 const palette = ['#e05b62', '#7562d9', '#20a889', '#e79a36', '#368cc4', '#c04f98', '#718d39', '#d36e35'];
 
 function App() {
-  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [count, setCount] = useState(0), [results, setResults] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(Date.now());
+  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [count, setCount] = useState(0), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(Date.now());
   const inputRef = useRef(null), passageRef = useRef(null), charRefs = useRef([]);
   useEffect(() => {
     const unavailable = () => setError('Room service is unavailable. The multiplayer server needs to be deployed and configured for this site.');
@@ -17,8 +17,8 @@ function App() {
     socket.on('countdown-started', () => { setCount(3); });
     socket.on('race-started', x => { setRoom(r => ({ ...r, ...x, status: 'racing' })); setRaceStartedAt(x.startedAt); setTyped(''); setResults([]); setTimeout(() => inputRef.current?.focus(), 30); });
     socket.on('progress-updated', x => setRoom(r => r && ({ ...r, players: r.players.map(p => p.id === x.playerId ? { ...p, ...x } : p) })));
-    socket.on('race-completed', x => { setResults(x.leaderboard); setRoom(r => r && ({ ...r, status: 'completed' })); });
-    socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setCount(0); });
+    socket.on('race-completed', x => { setResults(x.leaderboard); setUnranked(x.unranked || []); setRoom(r => r && ({ ...r, status: 'completed' })); });
+    socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setCount(0); });
     socket.connect(); const tick = setInterval(() => setNow(Date.now()), 250);
     return () => { clearInterval(tick); socket.disconnect(); };
   }, []);
@@ -44,7 +44,7 @@ function App() {
       {room.status === 'lobby' ? <><p>Waiting for your crew to join. Share the code above.</p><div className="lobby-actions"><button onClick={() => socket.emit('player-ready', !self?.ready)}>{self?.ready ? 'Cancel ready' : 'Ready up'}</button>{room.hostId === socket.id && <span><button className="light" onClick={() => socket.emit('start-race')} disabled={!allReady} title={allReady ? 'Start race' : readyHint}>Start race</button>{!allReady && <small>{readyHint}</small>}</span>}</div></> : room.status === 'countdown' ? <div className="countdown">{count || 3}</div> : room.status === 'racing' ? <>
         <div className="typing-stats"><span>{self?.wpm || 0} <small>WPM</small></span><span>{self?.accuracy ?? 100}% <small>ACCURACY</small></span><span>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} <small>TIME</small></span></div>
         <div className="typing-panel" ref={passageRef} onClick={() => inputRef.current?.focus()}><input ref={inputRef} className="typing-input" aria-label="Type the passage" value={typed} onChange={e => changeTyped(e.target.value)} onKeyDown={handleKeyDown} onPaste={e => e.preventDefault()} autoComplete="off" autoCapitalize="off" spellCheck="false"/><div className="typing-text">{room.passage.split('').map((ch, i) => <span key={i} ref={el => charRefs.current[i] = el} className={`typing-char ${i < typed.length ? typed[i] === ch ? 'correct' : 'incorrect' : 'pending'} ${i === typed.length ? 'cursor' : ''}`}>{ch}</span>)}{room.players.filter(p => p.id !== socket.id && !p.finished).map((p, i) => <span key={`ghost-${p.id}`} className="ghost-cursor" style={{ left: `${charRefs.current[Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1)]?.offsetLeft || 0}px`, top: `${charRefs.current[Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1)]?.offsetTop || 0}px`, background: palette[(room.players.indexOf(p)) % palette.length] }} title={`${p.name} · ${Math.round(p.progress || 0)}%`}/>)}</div></div>
-      </> : <div className="results"><h2>Race results</h2>{results.map((p, i) => <article key={p.id}><b>#{i + 1} {p.name}</b><span>{(p.finishTime / 1000).toFixed(2)}s · {p.wpm} WPM · {p.accuracy}% accuracy</span></article>)}{room.hostId === socket.id && <button onClick={startRaceAgain}>Race again</button>}</div>}
+      </> : <div className="results"><h2>Race results</h2>{results.map((p, i) => <article key={p.id}><b>#{i + 1} {p.name}</b><span>{(p.finishTime / 1000).toFixed(2)}s · {p.wpm} WPM · {p.accuracy}% accuracy</span></article>)}{unranked.length > 0 && <><h3>Unranked (under 80% accuracy)</h3>{unranked.map(p => <article key={p.id}><b>{p.name}</b><span>{p.accuracy}% accuracy</span></article>)}</>}{room.hostId === socket.id && <button onClick={startRaceAgain}>Race again</button>}</div>}
     </section>}</main></>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
