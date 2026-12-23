@@ -37,5 +37,8 @@ jobs:
           cp -R /tmp/typing-arena-pages/. .
           touch .nojekyll
           git add -f index.html assets .nojekyll
-          git commit -m "Publish typing arena site [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if git commit -m "Publish typing arena site [skip ci]"; then
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Generated Pages files are already up to date."
+          fi
