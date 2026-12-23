@@ -9,17 +9,17 @@ const palette = ['#e05b62', '#7562d9', '#20a889', '#e79a36', '#368cc4', '#c04f98
 
 function App() {
   const [name, setName] = useState(''), [mode, setMode] = useState('English'), [language, setLanguage] = useState('JavaScript'), [room, setRoom] = useState(null), [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() || ''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [copyStatus, setCopyStatus] = useState(''), [count, setCount] = useState(0), [countdownAt, setCountdownAt] = useState(0), [goVisible, setGoVisible] = useState(false), [windowFocused, setWindowFocused] = useState(document.hasFocus()), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [finishers, setFinishers] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(performance.now());
-  const inputRef = useRef(null), passageRef = useRef(null), charRefs = useRef([]);
+  const inputRef = useRef(null), passageRef = useRef(null), textRef = useRef(null), charRefs = useRef([]), firstVisibleLineRef = useRef(0);
   useEffect(() => {
     const unavailable = () => setError('Room service is unavailable. The multiplayer server needs to be deployed and configured for this site.');
     socket.on('connect_error', unavailable); socket.on('disconnect', unavailable); socket.on('connect', () => setError(''));
     socket.on('room-created', x => { setRoom(x.room); setTyped(''); setResults([]); }); socket.on('room-joined', x => { setRoom(x.room); setTyped(''); setResults([]); }); socket.on('room-updated', setRoom); socket.on('error', x => setError(x.message));
     socket.on('countdown-started', x => { const deadline = performance.now() + Math.max(0, x.remainingMs); setCountdownAt(deadline); setCount(Math.max(1, Math.ceil((deadline - performance.now()) / 1000))); setRoom(r => r && ({ ...r, status: 'countdown' })); });
-    socket.on('race-started', x => { setRoom(r => ({ ...r, ...x, status: 'racing' })); setRaceStartedAt(performance.now() - Math.max(0, x.elapsedMs || 0)); setTyped(''); setResults([]); setGoVisible(true); setTimeout(() => setGoVisible(false), 700); });
+    socket.on('race-started', x => { firstVisibleLineRef.current = 0; setRoom(r => ({ ...r, ...x, status: 'racing' })); setRaceStartedAt(performance.now() - Math.max(0, x.elapsedMs || 0)); setTyped(''); setResults([]); setGoVisible(true); setTimeout(() => setGoVisible(false), 700); });
     socket.on('player-finished', x => setFinishers(old => old.some(p => p.playerId === x.playerId) ? old : [...old, x]));
     socket.on('progress-updated', x => setRoom(r => r && ({ ...r, players: r.players.map(p => p.id === x.playerId ? { ...p, ...x } : p) })));
     socket.on('race-completed', x => { setResults(x.leaderboard); setUnranked(x.unranked || []); setRoom(r => r && ({ ...r, status: 'completed' })); });
-    socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setFinishers([]); setCount(0); setCountdownAt(0); setRaceStartedAt(0); setGoVisible(false); });
+    socket.on('race-again', x => { firstVisibleLineRef.current = 0; if (passageRef.current) passageRef.current.scrollTop = 0; setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setFinishers([]); setCount(0); setCountdownAt(0); setRaceStartedAt(0); setGoVisible(false); });
     socket.connect(); const tick = setInterval(() => { const t = performance.now(); setNow(t); if (countdownAt) setCount(Math.max(1, Math.ceil((countdownAt - t) / 1000))); }, 50);
     return () => { clearInterval(tick); socket.disconnect(); };
   }, []);
@@ -30,13 +30,16 @@ function App() {
   }, []);
   useEffect(() => {
     const panel = passageRef.current;
-    if (!panel || room?.status !== 'racing' || !room.passage) return;
+    const text = textRef.current;
+    if (!panel || !text || room?.status !== 'racing' || !room.passage) return;
     const cursor = charRefs.current[Math.min(typed.length, room.passage.length - 1)];
     if (!cursor) return;
-    const lineHeight = Number.parseFloat(getComputedStyle(cursor.parentElement).lineHeight) || 40;
-    const visibleLines = Math.max(3, Math.floor((panel.clientHeight - 40) / lineHeight));
-    const scrollTop = Math.max(0, cursor.offsetTop - lineHeight * (visibleLines - 1));
-    if (Math.abs(panel.scrollTop - scrollTop) > lineHeight / 3) panel.scrollTo({ top: scrollTop, behavior: 'smooth' });
+    const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight) || 40;
+    const textRect = text.getBoundingClientRect();
+    const cursorLine = Math.max(0, Math.round((cursor.getBoundingClientRect().top - textRect.top) / lineHeight));
+    if (cursorLine === firstVisibleLineRef.current) return;
+    firstVisibleLineRef.current = cursorLine;
+    panel.scrollTo({ top: cursorLine * lineHeight, behavior: 'smooth' });
   }, [typed, room?.status, room?.passage, room?.settings?.mode]);
   useEffect(() => {
     if (room?.status !== 'racing' || room.players.find(p => p.id === socket.id)?.finished) return;
@@ -104,7 +107,7 @@ function App() {
       {room.status === 'lobby' ? <><p>Waiting for your crew to join. Share the code above.</p><div className="lobby-actions"><button onClick={() => socket.emit('player-ready', !self?.ready)}>{self?.ready ? 'Cancel ready' : 'Ready up'}</button>{room.hostId === socket.id && <span><button className="light" onMouseDown={e => e.preventDefault()} onClick={() => socket.emit('start-race')} disabled={!allReady} title={allReady ? 'Start race' : readyHint}>Start race</button>{!allReady && <small>{readyHint}</small>}</span>}</div></> : room.status === 'countdown' ? <div className="countdown-spacer"/> : room.status === 'racing' ? <>
         <div className="typing-stats"><span>{self?.wpm || 0} <small>WPM</small></span><span>{self?.accuracy ?? 100}% <small>ACCURACY</small></span><span>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} <small>TIME</small></span></div>
         {!windowFocused && <div className="focus-hint">Click here to type</div>}{finishers.length > 0 && <div className="finish-feed" aria-live="polite">{finishers.map((p, i) => <span key={p.playerId} style={{'--finish-color':palette[i%palette.length]}}>✓ {p.name} finished · {(p.finishTime/1000).toFixed(2)}s</span>)}</div>}
-        <div className={`typing-panel ${room.settings?.mode === 'Code' ? 'code-panel' : ''}`} ref={passageRef} onClick={() => inputRef.current?.focus({ preventScroll: true })}><textarea ref={inputRef} className="typing-input" aria-label="Type the passage" rows={1} value={typed} disabled={room.status !== 'racing' || !!self?.finished} onChange={e => changeTyped(e.target.value)} onKeyDown={handleKeyDown} onPaste={e => e.preventDefault()} autoComplete="off" autoCapitalize="off" spellCheck="false"/><div className={`typing-text ${room.settings?.mode === 'Code' ? 'code-passage' : ''}`}>{room.passage.split('').map((ch, i) => <span key={i} ref={el => charRefs.current[i] = el} className={`typing-char ${i < typed.length ? typed[i] === ch ? 'correct' : 'incorrect' : 'pending'} ${i === typed.length ? 'cursor' : ''} ${syntaxClass(room.passage, i)}`}>{ch}</span>)}{room.players.filter(p => p.id !== socket.id && !p.finished).map((p, i) => <span key={`ghost-${p.id}`} className="ghost-cursor" style={{ left: `${charRefs.current[Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1)]?.offsetLeft || 0}px`, top: `${charRefs.current[Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1)]?.offsetTop || 0}px`, background: palette[(room.players.indexOf(p)) % palette.length] }} title={`${p.name} · ${Math.round(p.progress || 0)}%`}/>)}</div>{goVisible && <div className="go-overlay">Go!</div>}</div>
+        <div className={`typing-panel ${room.settings?.mode === 'Code' ? 'code-panel' : ''}`} ref={passageRef} onClick={() => inputRef.current?.focus({ preventScroll: true })}><textarea ref={inputRef} className="typing-input" aria-label="Type the passage" rows={1} value={typed} disabled={room.status !== 'racing' || !!self?.finished} onChange={e => changeTyped(e.target.value)} onKeyDown={handleKeyDown} onPaste={e => e.preventDefault()} autoComplete="off" autoCapitalize="off" spellCheck="false"/><div ref={textRef} className={`typing-text ${room.settings?.mode === 'Code' ? 'code-passage' : ''}`}>{room.passage.split('').map((ch, i) => <span key={i} ref={el => charRefs.current[i] = el} className={`typing-char ${i < typed.length ? typed[i] === ch ? 'correct' : 'incorrect' : 'pending'} ${i === typed.length ? 'cursor' : ''} ${syntaxClass(room.passage, i)}`}>{ch}</span>)}{room.players.filter(p => p.id !== socket.id && !p.finished).map((p, i) => { const index = Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1); const target = charRefs.current[index]; return <span key={`ghost-${p.id}`} className="ghost-cursor" style={{ left: `${target?.offsetLeft || 0}px`, top: `${target?.offsetTop || 0}px`, background: palette[(room.players.indexOf(p)) % palette.length] }} title={`${p.name} · ${Math.round(p.progress || 0)}%`}/>; })}</div>{goVisible && <div className="go-overlay">Go!</div>}</div>
       </> : <div className="results"><h2>Race results</h2><p className="score-formula">Score = WPM × (accuracy / 100)</p>{results.map(p => <article key={p.id}><b>#{p.rank} {p.name}</b><span>{Number(p.score).toFixed(2)} score · {(p.finishTime / 1000).toFixed(2)}s · {Number(p.wpm).toFixed(1)} WPM · {Number(p.accuracy).toFixed(2)}% accuracy</span></article>)}{unranked.length > 0 && <><h3>Unranked (under 80% accuracy)</h3>{unranked.map(p => <article key={p.id}><b>{p.name}</b><span>{Number(p.score).toFixed(2)} score · {(p.finishTime / 1000).toFixed(2)}s · {Number(p.wpm).toFixed(1)} WPM · {Number(p.accuracy).toFixed(2)}% accuracy</span></article>)}</>}{room.hostId === socket.id && <button onMouseDown={e => e.preventDefault()} onClick={startRaceAgain}>Race again</button>}</div>}
     </section>}</main></>;
 }
