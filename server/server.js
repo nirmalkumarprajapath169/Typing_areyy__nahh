@@ -8,9 +8,11 @@ import { z } from 'zod';
 import mongoose from 'mongoose';
 import { randomBytes, createHash } from 'node:crypto';
 
-const app=express(); app.use(helmet()); app.use(cors({origin:process.env.CLIENT_URL||'http://localhost:5173'})); app.use(express.json());
+const allowedOrigins=(process.env.CLIENT_URL||'http://localhost:5173,https://nirmalkumarprajapath169.github.io').split(',').map(x=>x.trim()).filter(Boolean);
+const corsOptions={origin:(origin,callback)=>{if(!origin||allowedOrigins.includes(origin))return callback(null,true);return callback(new Error('Origin not allowed by CORS'));}};
+const app=express(); app.use(helmet()); app.use(cors(corsOptions)); app.use(express.json());
 app.get('/api/health',(_,res)=>res.json({ok:true,database:mongoose.connection.readyState===1?'connected':'memory'}));
-const server=http.createServer(app); const io=new Server(server,{cors:{origin:process.env.CLIENT_URL||'http://localhost:5173'}});
+const server=http.createServer(app); const io=new Server(server,{cors:corsOptions,transports:['websocket','polling']});
 const rooms=new Map(); const passages={
  'General English':['The best way to learn is to practice a little every day. Small steps can lead to remarkable progress.','A curious mind turns ordinary moments into opportunities to discover something new.'],
  Technology:['Technology works best when it helps people solve meaningful problems.','Good software is built through clear thinking, careful testing, and steady improvement.'],
