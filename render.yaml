@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: typing-arena-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CLIENT_URL
+        value: https://nirmalkumarprajapath169.github.io
+      - key: RECONNECT_GRACE_PERIOD
+        value: 30000
+      - key: ROOM_TTL
+        value: 3600000

@@ -24,6 +24,8 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci --prefix client
       - run: npm run build --prefix client
+        env:
+          VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL }}
       - name: Publish static files to configured Pages branch root
         run: |
           mkdir -p /tmp/typing-arena-pages
