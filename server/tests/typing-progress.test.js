@@ -32,7 +32,11 @@ test('interleaved players keep typing after the other player updates or finishes
   const created = await createdP;
   const joinedP = event(guest, 'room-joined'); guest.emit('join-room', { name: 'Guest', roomCode: created.room.code }); await joinedP;
   for (const client of clients) { const update = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready); client.emit('player-ready', true); await update; }
-  const startedP = event(host, 'race-started'); host.emit('start-race'); await startedP;
+  const countdownP = event(host, 'countdown-started'); host.emit('start-race');
+  const countdown = await countdownP;
+  assert.ok(countdown.remainingMs > 0 && countdown.remainingMs <= 3000);
+  const startedP = event(host, 'race-started'); const started = await startedP;
+  assert.ok(started.elapsedMs >= 0);
   await new Promise(resolve => setTimeout(resolve, 3100));
   const passage = created.room.passage;
   const startNextRace = async () => {

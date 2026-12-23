@@ -8,19 +8,19 @@ const socket = io(import.meta.env.VITE_SOCKET_URL || 'https://typing-arena-backe
 const palette = ['#e05b62', '#7562d9', '#20a889', '#e79a36', '#368cc4', '#c04f98', '#718d39', '#d36e35'];
 
 function App() {
-  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() || ''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [copyStatus, setCopyStatus] = useState(''), [count, setCount] = useState(0), [countdownAt, setCountdownAt] = useState(0), [goVisible, setGoVisible] = useState(false), [windowFocused, setWindowFocused] = useState(document.hasFocus()), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [finishers, setFinishers] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(Date.now());
+  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() || ''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [copyStatus, setCopyStatus] = useState(''), [count, setCount] = useState(0), [countdownAt, setCountdownAt] = useState(0), [goVisible, setGoVisible] = useState(false), [windowFocused, setWindowFocused] = useState(document.hasFocus()), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [finishers, setFinishers] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(performance.now());
   const inputRef = useRef(null), passageRef = useRef(null), charRefs = useRef([]);
   useEffect(() => {
     const unavailable = () => setError('Room service is unavailable. The multiplayer server needs to be deployed and configured for this site.');
     socket.on('connect_error', unavailable); socket.on('disconnect', unavailable); socket.on('connect', () => setError(''));
     socket.on('room-created', x => { setRoom(x.room); setTyped(''); setResults([]); }); socket.on('room-joined', x => { setRoom(x.room); setTyped(''); setResults([]); }); socket.on('room-updated', setRoom); socket.on('error', x => setError(x.message));
-    socket.on('countdown-started', x => { setCountdownAt(x.startsAt); setCount(Math.max(1, Math.ceil((x.startsAt - Date.now()) / 1000))); setRoom(r => r && ({ ...r, status: 'countdown' })); });
-    socket.on('race-started', x => { setRoom(r => ({ ...r, ...x, status: 'racing' })); setRaceStartedAt(x.startedAt); setTyped(''); setResults([]); setGoVisible(true); inputRef.current?.focus(); setTimeout(() => setGoVisible(false), 700); });
+    socket.on('countdown-started', x => { const deadline = performance.now() + Math.max(0, x.remainingMs); setCountdownAt(deadline); setCount(Math.max(1, Math.ceil((deadline - performance.now()) / 1000))); setRoom(r => r && ({ ...r, status: 'countdown' })); });
+    socket.on('race-started', x => { setRoom(r => ({ ...r, ...x, status: 'racing' })); setRaceStartedAt(performance.now() - Math.max(0, x.elapsedMs || 0)); setTyped(''); setResults([]); setGoVisible(true); setTimeout(() => setGoVisible(false), 700); });
     socket.on('player-finished', x => setFinishers(old => old.some(p => p.playerId === x.playerId) ? old : [...old, x]));
     socket.on('progress-updated', x => setRoom(r => r && ({ ...r, players: r.players.map(p => p.id === x.playerId ? { ...p, ...x } : p) })));
     socket.on('race-completed', x => { setResults(x.leaderboard); setUnranked(x.unranked || []); setRoom(r => r && ({ ...r, status: 'completed' })); });
     socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setFinishers([]); setCount(0); });
-    socket.connect(); const tick = setInterval(() => { const t = Date.now(); setNow(t); if (countdownAt) setCount(Math.max(1, Math.ceil((countdownAt - t) / 1000))); }, 50);
+    socket.connect(); const tick = setInterval(() => { const t = performance.now(); setNow(t); if (countdownAt) setCount(Math.max(1, Math.ceil((countdownAt - t) / 1000))); }, 50);
     return () => { clearInterval(tick); socket.disconnect(); };
   }, []);
   useEffect(() => {
