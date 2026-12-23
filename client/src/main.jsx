@@ -8,7 +8,7 @@ const socket = io(import.meta.env.VITE_SOCKET_URL || 'https://typing-arena-backe
 const palette = ['#e05b62', '#7562d9', '#20a889', '#e79a36', '#368cc4', '#c04f98', '#718d39', '#d36e35'];
 
 function App() {
-  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [count, setCount] = useState(0), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(Date.now());
+  const [name, setName] = useState(''), [room, setRoom] = useState(null), [code, setCode] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() || ''), [typed, setTyped] = useState(''), [error, setError] = useState(''), [copyStatus, setCopyStatus] = useState(''), [count, setCount] = useState(0), [results, setResults] = useState([]), [unranked, setUnranked] = useState([]), [raceStartedAt, setRaceStartedAt] = useState(0), [now, setNow] = useState(Date.now());
   const inputRef = useRef(null), passageRef = useRef(null), charRefs = useRef([]);
   useEffect(() => {
     const unavailable = () => setError('Room service is unavailable. The multiplayer server needs to be deployed and configured for this site.');
@@ -34,11 +34,23 @@ function App() {
   const readyHint = room?.players.length < 2 ? 'Waiting for at least 2 players' : room?.players.some(p => !p.connected) ? 'Waiting for all players to connect' : 'Waiting for all players to ready up';
   const elapsed = raceStartedAt && room?.status === 'racing' ? Math.max(0, Math.floor((now - raceStartedAt) / 1000)) : 0;
   function startRaceAgain() { socket.emit('race-again'); }
-  function copyInvite() { navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${room.code}`); }
+  async function copyText(value, label) {
+    try {
+      if (navigator.clipboard?.writeText && window.isSecureContext) await navigator.clipboard.writeText(value);
+      else {
+        const field = document.createElement('textarea'); field.value = value; field.setAttribute('readonly', '');
+        field.style.position = 'fixed'; field.style.opacity = '0'; document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove(); if (!copied) throw new Error('Clipboard copy command was rejected');
+      }
+      setCopyStatus(`${label} copied!`); window.setTimeout(() => setCopyStatus(''), 1800);
+    } catch { setCopyStatus('Copy failed — select the room code to copy it manually.'); window.setTimeout(() => setCopyStatus(''), 4000); }
+  }
+  function copyRoomCode() { copyText(room.code, 'Copied!'); }
+  function copyInvite() { const url = new URL(location.pathname, location.origin); url.searchParams.set('room', room.code); copyText(url.toString(), 'Invite link copied!'); }
   return <><div className="alphabet-backdrop" aria-hidden="true"><span>A</span><span>R</span><span>E</span><span>Y</span><span>Z</span><span>B</span><span>T</span><span>K</span><span>M</span><span>W</span></div><main>
     <nav><div className="brand"><Zap/> TYPING ARENA</div><span>REAL-TIME MULTIPLAYER</span></nav>
     {!room ? <section className="hero"><div className="hero-copy"><div className="tag">THE RACE IS ON</div><h1>Words fly.<br/><em>Friends compete.</em></h1><p>Challenge your crew to a real-time typing race. Fast fingers, friendly rivalries.</p><div className="actions"><input placeholder="Your display name" value={name} onChange={e => setName(e.target.value)}/><button onClick={create}>Create room</button></div><div className="join"><input maxLength="6" placeholder="ROOM CODE" value={code} onChange={e => setCode(e.target.value)}/><button className="light" onClick={join}>Join room</button></div>{error && <small>{error}</small>}<div className="preview"><Users/> <b>1,248</b> typists racing right now <span>● LIVE</span></div></div></section> : <section className="arena">
-      <div className="roomhead"><div><small>ROOM CODE</small><h2>{room.code} <Copy size={17} onClick={copyInvite}/></h2></div><div className="pill">{room.status.toUpperCase()}</div></div>
+      <div className="roomhead"><div><small>ROOM CODE</small><h2><span className="selectable-code">{room.code}</span> <button className="icon-copy" onClick={copyRoomCode} aria-label="Copy room code" title="Copy room code"><Copy size={17}/></button></h2><button className="invite-copy" onClick={copyInvite}><Copy size={15}/> Copy invite link</button>{copyStatus && <small className="copy-feedback" role="status">{copyStatus}</small>}</div><div className="pill">{room.status.toUpperCase()}</div></div>
       {room.status === 'racing' && <div className="race-stats"><div><small>WPM</small><b>{self?.wpm || 0}</b></div><div><small>ACCURACY</small><b>{self?.accuracy ?? 100}%</b></div><div><small>TIME</small><b>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</b></div></div>}
       <div className="players">{room.players.map((p, i) => <article key={p.id}><div className="player-title"><b>{p.name}{p.id === room.hostId ? ' · HOST' : ''}</b><strong className={p.finished ? 'finished' : p.ready ? 'ready' : 'not-ready'}>{p.finished ? 'FINISHED' : room.status === 'lobby' ? p.ready ? 'READY' : 'NOT READY' : `${p.wpm || 0} WPM · ${p.accuracy ?? 100}%`}</strong></div><div className="bar"><i style={{ width: `${p.progress || 0}%`, background: palette[i % palette.length] }}/></div><small>{Math.round(p.progress || 0)}%{p.connected ? '' : ' · DISCONNECTED'}</small></article>)}</div>
       {room.status === 'lobby' ? <><p>Waiting for your crew to join. Share the code above.</p><div className="lobby-actions"><button onClick={() => socket.emit('player-ready', !self?.ready)}>{self?.ready ? 'Cancel ready' : 'Ready up'}</button>{room.hostId === socket.id && <span><button className="light" onClick={() => socket.emit('start-race')} disabled={!allReady} title={allReady ? 'Start race' : readyHint}>Start race</button>{!allReady && <small>{readyHint}</small>}</span>}</div></> : room.status === 'countdown' ? <div className="countdown">{count || 3}</div> : room.status === 'racing' ? <>
