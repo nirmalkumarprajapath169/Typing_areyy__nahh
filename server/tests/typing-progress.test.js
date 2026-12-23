@@ -39,11 +39,13 @@ test('interleaved players keep typing after the other player updates or finishes
   const startedP = event(host, 'race-started'); const started = await startedP;
   assert.ok(started.elapsedMs >= 0);
   await new Promise(resolve => setTimeout(resolve, 3100));
-  const passage = created.room.passage;
+  let passage = started.passage;
   const startNextRace = async () => {
-    const reset = event(guest, 'race-again'); host.emit('race-again'); await reset;
+    const reset = event(guest, 'race-again'); host.emit('race-again'); const resetRoom = (await reset).room;
+    assert.equal('passage' in resetRoom, false);
+    assert.equal(resetRoom.settings.mode, 'English');
     for (const client of clients) { const update = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready); client.emit('player-ready', true); await update; }
-    const start = event(host, 'race-started'); host.emit('start-race'); await start;
+    const start = event(host, 'race-started'); host.emit('start-race'); passage = (await start).passage;
     await new Promise(resolve => setTimeout(resolve, 3100));
   };
   for (const [first, second] of [[host, guest], [guest, host]]) {
@@ -62,11 +64,11 @@ test('interleaved players keep typing after the other player updates or finishes
   const codeRoom = await codeRoomP;
   assert.equal(codeRoom.room.settings.mode, 'Code');
   assert.equal(codeRoom.room.settings.language, 'Python');
-  assert.match(codeRoom.room.passage, /\n/);
+  assert.equal('passage' in codeRoom.room, false);
   const codeJoinP = event(guest, 'room-joined');
   guest.emit('join-room', { name: 'Guest', roomCode: codeRoom.room.code });
   const joinedCode = await codeJoinP;
-  assert.equal(joinedCode.room.passage, codeRoom.room.passage);
+  assert.equal('passage' in joinedCode.room, false);
   assert.deepEqual(joinedCode.room.settings, codeRoom.room.settings);
   for (const client of clients) {
     const readyP = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready);
@@ -75,11 +77,75 @@ test('interleaved players keep typing after the other player updates or finishes
   }
   const codeStartP = event(host, 'race-started');
   host.emit('start-race');
-  await codeStartP;
+  const codeStarted = await codeStartP;
+  assert.match(codeStarted.passage, /\n/);
   await new Promise(resolve => setTimeout(resolve, 3100));
   for (const client of clients) {
     const finishedP = event(host, 'player-finished', player => player.playerId === client.id);
-    client.emit('typing-progress', { typed: codeRoom.room.passage });
+    client.emit('typing-progress', { typed: codeStarted.passage });
     await finishedP;
+  }
+});
+
+test('race again selects a hidden, non-repeating passage for three English and Code races', async t => {
+  const port = await availablePort();
+  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const [host, guest] = [io(`http://127.0.0.1:${port}`), io(`http://127.0.0.1:${port}`)];
+  t.after(() => { host.close(); guest.close(); });
+  await Promise.all([host, guest].map(client => event(client, 'connect')));
+
+  for (const options of [{ mode: 'English' }, { mode: 'Code', language: 'JavaScript' }]) {
+    const createdP = event(host, 'room-created');
+    host.emit('create-room', { name: 'Host', ...options });
+    const created = await createdP;
+    const joinedP = event(guest, 'room-joined');
+    guest.emit('join-room', { name: 'Guest', roomCode: created.room.code });
+    const joined = await joinedP;
+    assert.equal('passage' in created.room, false);
+    assert.equal('passage' in joined.room, false);
+
+    let previousPassage;
+    for (let race = 0; race < 3; race++) {
+      for (const client of [host, guest]) {
+        const readyP = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready);
+        client.emit('player-ready', true);
+        await readyP;
+      }
+      const countdownHostP = event(host, 'countdown-started');
+      const countdownGuestP = event(guest, 'countdown-started');
+      host.emit('start-race');
+      const [countdownHost, countdownGuest] = await Promise.all([countdownHostP, countdownGuestP]);
+      assert.equal('passage' in countdownHost, false);
+      assert.equal('passage' in countdownGuest, false);
+
+      const startedHostP = event(host, 'race-started');
+      const startedGuestP = event(guest, 'race-started');
+      const [startedHost, startedGuest] = await Promise.all([startedHostP, startedGuestP]);
+      assert.equal(startedGuest.passage, startedHost.passage);
+      assert.notEqual(startedHost.passage, previousPassage);
+      previousPassage = startedHost.passage;
+
+      const hostFinishedP = event(host, 'player-finished', player => player.playerId === host.id);
+      const guestFinishedP = event(host, 'player-finished', player => player.playerId === guest.id);
+      const completedP = event(host, 'race-completed');
+      host.emit('typing-progress', { typed: startedHost.passage });
+      guest.emit('typing-progress', { typed: startedGuest.passage });
+      await Promise.all([hostFinishedP, guestFinishedP]);
+      await completedP;
+
+      if (race < 2) {
+        const hostAgainP = event(host, 'race-again');
+        const guestAgainP = event(guest, 'race-again');
+        host.emit('race-again');
+        const [hostAgain, guestAgain] = await Promise.all([hostAgainP, guestAgainP]);
+        for (const reset of [hostAgain.room, guestAgain.room]) {
+          assert.equal('passage' in reset, false);
+          assert.equal(reset.settings.mode, options.mode);
+          assert.equal(reset.settings.language, options.language ?? null);
+          assert.ok(reset.players.every(player => player.progress === 0 && player.typed === '' && !player.finished));
+        }
+      }
+    }
   }
 });

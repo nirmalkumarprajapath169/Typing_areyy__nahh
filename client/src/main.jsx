@@ -19,7 +19,7 @@ function App() {
     socket.on('player-finished', x => setFinishers(old => old.some(p => p.playerId === x.playerId) ? old : [...old, x]));
     socket.on('progress-updated', x => setRoom(r => r && ({ ...r, players: r.players.map(p => p.id === x.playerId ? { ...p, ...x } : p) })));
     socket.on('race-completed', x => { setResults(x.leaderboard); setUnranked(x.unranked || []); setRoom(r => r && ({ ...r, status: 'completed' })); });
-    socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setFinishers([]); setCount(0); });
+    socket.on('race-again', x => { setRoom(x.room); setTyped(''); setResults([]); setUnranked([]); setFinishers([]); setCount(0); setCountdownAt(0); setRaceStartedAt(0); setGoVisible(false); });
     socket.connect(); const tick = setInterval(() => { const t = performance.now(); setNow(t); if (countdownAt) setCount(Math.max(1, Math.ceil((countdownAt - t) / 1000))); }, 50);
     return () => { clearInterval(tick); socket.disconnect(); };
   }, []);
