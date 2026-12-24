@@ -22,7 +22,7 @@ function event(socket, name, predicate = () => true, timeout = 12000) {
 
 test('interleaved players keep typing after the other player updates or finishes', async t => {
   const port = await availablePort();
-  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port), MONGODB_URI: '' }, stdio: 'ignore' });
+  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
   t.after(() => child.kill());
   const clients = [io(`http://127.0.0.1:${port}`), io(`http://127.0.0.1:${port}`)];
   t.after(() => clients.forEach(client => client.close()));
@@ -89,15 +89,13 @@ test('interleaved players keep typing after the other player updates or finishes
 
 test('race again selects a hidden, non-repeating passage for three English and Code races', async t => {
   const port = await availablePort();
-  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port), MONGODB_URI: '' }, stdio: 'ignore' });
+  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
   t.after(() => child.kill());
   const [host, guest] = [io(`http://127.0.0.1:${port}`), io(`http://127.0.0.1:${port}`)];
   t.after(() => { host.close(); guest.close(); });
   await Promise.all([host, guest].map(client => event(client, 'connect')));
   const health = await fetch(`http://127.0.0.1:${port}/api/health`).then(response => response.json());
-  assert.equal(health.database, 'disabled');
-  const recentResults = await fetch(`http://127.0.0.1:${port}/api/results`);
-  assert.equal(recentResults.status, 503);
+  assert.deepEqual(health, { ok: true });
 
   for (const options of [{ mode: 'English' }, { mode: 'Code', language: 'JavaScript' }]) {
     const createdP = event(host, 'room-created');
@@ -160,39 +158,4 @@ test('race again selects a hidden, non-repeating passage for three English and C
       }
     }
   }
-});
-
-test('races still complete while the configured MongoDB server is unavailable', async t => {
-  const port = await availablePort();
-  const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port), MONGODB_URI: 'mongodb://127.0.0.1:1/typing_arena' }, stdio: 'ignore' });
-  t.after(() => child.kill());
-  const [host, guest] = [io(`http://127.0.0.1:${port}`), io(`http://127.0.0.1:${port}`)];
-  t.after(() => { host.close(); guest.close(); });
-  await Promise.all([host, guest].map(client => event(client, 'connect')));
-  const deadline = Date.now() + 12000;
-  let health;
-  do {
-    health = await fetch(`http://127.0.0.1:${port}/api/health`).then(response => response.json());
-    if (health.database === 'disconnected') break;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  } while (Date.now() < deadline);
-  assert.equal(health.database, 'disconnected');
-  const unavailable = await fetch(`http://127.0.0.1:${port}/api/results`);
-  assert.equal(unavailable.status, 503);
-
-  const createdP = event(host, 'room-created'); host.emit('create-room', { name: 'Offline host' });
-  const created = await createdP;
-  const joinedP = event(guest, 'room-joined'); guest.emit('join-room', { name: 'Offline guest', roomCode: created.room.code }); await joinedP;
-  for (const client of [host, guest]) {
-    const readyP = event(host, 'room-updated', room => room.players.find(player => player.id === client.id)?.ready);
-    client.emit('player-ready', true); await readyP;
-  }
-  const startedP = event(host, 'race-started'); host.emit('start-race');
-  const started = await startedP;
-  const hostFinishedP = event(host, 'player-finished', player => player.playerId === host.id);
-  const guestFinishedP = event(host, 'player-finished', player => player.playerId === guest.id);
-  const completedP = event(host, 'race-completed');
-  host.emit('typing-progress', { typed: started.passage });
-  guest.emit('typing-progress', { typed: started.passage });
-  await Promise.all([hostFinishedP, guestFinishedP, completedP]);
 });

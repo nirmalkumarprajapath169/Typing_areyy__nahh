@@ -5,7 +5,6 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { Server } from 'socket.io';
 import { z } from 'zod';
-import mongoose from 'mongoose';
 import { randomBytes, createHash } from 'node:crypto';
 import { englishPassages, codePassages } from './passages.js';
 import { rankRacePlayers } from './ranking.js';
@@ -13,20 +12,13 @@ import { rankRacePlayers } from './ranking.js';
 const allowedOrigins=(process.env.CLIENT_URL||'http://localhost:5173,https://nirmalkumarprajapath169.github.io').split(',').map(x=>x.trim()).filter(Boolean);
 const corsOptions={origin:(origin,callback)=>{if(!origin||allowedOrigins.includes(origin))return callback(null,true);return callback(new Error('Origin not allowed by CORS'));}};
 const app=express(); app.use(helmet()); app.use(cors(corsOptions)); app.use(express.json());
-const resultPlayerSchema=new mongoose.Schema({name:{type:String,required:true},wpm:{type:Number,required:true},accuracy:{type:Number,required:true},score:{type:Number,default:0},finishTime:{type:Number,required:true},rank:{type:Number,default:null}},{_id:false});
-const completedRaceSchema=new mongoose.Schema({roomCode:{type:String,required:true,index:true},mode:{type:String,enum:['English','Code'],required:true},language:{type:String,default:null},passage:{type:String,required:true},players:{type:[resultPlayerSchema],required:true},date:{type:Date,default:Date.now,index:true}},{versionKey:false});
-const CompletedRace=mongoose.models.CompletedRace||mongoose.model('CompletedRace',completedRaceSchema);
-const mongoUri=process.env.MONGODB_URI?.trim();let mongoConnecting=false,mongoRetryTimer;
-function connectMongo(){if(!mongoUri||mongoConnecting||mongoose.connection.readyState===1||mongoose.connection.readyState===2)return;mongoConnecting=true;mongoose.connect(mongoUri,{serverSelectionTimeoutMS:5000}).catch(()=>{console.warn('MongoDB is unavailable; races will continue without result persistence.');if(!mongoRetryTimer)mongoRetryTimer=setTimeout(()=>{mongoRetryTimer=null;connectMongo();},15000).unref();}).finally(()=>{mongoConnecting=false;});}
-if(mongoUri)connectMongo();else console.info('MONGODB_URI is not set; result persistence is disabled.');
-app.get('/api/health',(_,res)=>res.json({ok:true,database:!mongoUri?'disabled':mongoose.connection.readyState===1?'connected':mongoConnecting?'connecting':'disconnected'}));
-app.get('/api/results',async(req,res)=>{if(mongoose.connection.readyState!==1)return res.status(503).json({error:'Results database is unavailable.'});const parsed=Number.parseInt(req.query.limit,10),limit=Number.isFinite(parsed)?Math.max(1,Math.min(parsed,100)):20;try{const results=await CompletedRace.find().sort({date:-1}).limit(limit).lean();return res.json({results});}catch{return res.status(503).json({error:'Results database is unavailable.'});}});
+app.get('/api/health',(_,res)=>res.json({ok:true}));
 const server=http.createServer(app); const io=new Server(server,{cors:corsOptions,transports:['websocket','polling']});
 const rooms=new Map(); const passages=englishPassages;
 const code=()=>randomBytes(4).toString('hex').slice(0,6).toUpperCase(); const safe=r=>({code:r.code,hostId:r.hostId,settings:r.settings,status:r.status,...(r.status==='racing'?{passage:r.passage}:{}),players:[...r.players.values()].map(({tokenHash,rawWpm,rawAccuracy,...p})=>p),countdownAt:r.countdownAt});
 function passagePool(settings){return settings.mode==='Code'?codePassages[settings.language]:passages[settings.category]||passages['General English'];}
 function nextPassage(settings,previous){const pool=passagePool(settings),choices=pool.filter(p=>p!==previous);return choices[Math.floor(Math.random()*choices.length)];}
-function completeRoom(r){const active=[...r.players.values()].filter(p=>p.connected);if(r.status!=='racing'||active.length===0||!active.every(p=>p.finished))return;r.status='completed';const {leaderboard,unranked}=rankRacePlayers(active);if(mongoose.connection.readyState===1){const resultPlayers=[...leaderboard,...unranked].map(({name,wpm,accuracy,score,finishTime,rank})=>({name,wpm,accuracy,score,finishTime,rank}));const result=new CompletedRace({roomCode:r.code,mode:r.settings.mode,language:r.settings.language,passage:r.passage,players:resultPlayers});result.save().catch(()=>console.warn('Could not save a completed race result; the race itself completed normally.'));}io.to(r.code).emit('race-completed',{leaderboard,unranked});}
+function completeRoom(r){const active=[...r.players.values()].filter(p=>p.connected);if(r.status!=='racing'||active.length===0||!active.every(p=>p.finished))return;r.status='completed';const {leaderboard,unranked}=rankRacePlayers(active);io.to(r.code).emit('race-completed',{leaderboard,unranked});}
 const schema=z.object({name:z.string().trim().min(1).max(24),category:z.string().optional(),difficulty:z.enum(['Easy','Medium','Hard']).optional(),mode:z.enum(['English','Code']).optional(),language:z.enum(['JavaScript','Python','C','Java','HTML/CSS']).optional(),roomCode:z.string().length(6).optional(),token:z.string().optional()});
 io.on('connection',socket=>{
  const emitError=(message)=>socket.emit('error',{message});
