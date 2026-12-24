@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
 import { Zap, Users, Copy } from 'lucide-react';
+import { splitEnglishPassage } from './passage-parts.js';
 import './style.css';
 
 const socket = io(import.meta.env.VITE_SOCKET_URL || 'https://typing-arena-backend-yfcm.onrender.com', { autoConnect: false, transports: ['websocket', 'polling'] });
@@ -96,6 +97,9 @@ function App() {
   }
   function copyRoomCode() { copyText(room.code, 'Copied!'); }
   function copyInvite() { const url = new URL(location.pathname, location.origin); url.searchParams.set('room', room.code); copyText(url.toString(), 'Invite link copied!'); }
+  function renderCharacter(ch, index, space = false) {
+    return <span key={index} ref={el => charRefs.current[index] = el} className={`typing-char ${space ? 'typing-space' : ''} ${index < typed.length ? typed[index] === ch ? 'correct' : 'incorrect' : 'pending'} ${index === typed.length ? 'cursor' : ''} ${syntaxClass(room.passage, index)}`}>{ch}</span>;
+  }
   const countdownText = room?.status === 'countdown' && countdownAt ? Math.max(1, Math.ceil((countdownAt - now) / 1000)) : '';
   return <><div className="alphabet-backdrop" aria-hidden="true"><span>A</span><span>R</span><span>E</span><span>Y</span><span>Z</span><span>B</span><span>T</span><span>K</span><span>M</span><span>W</span></div>{(countdownText || goVisible) && <div className="countdown-overlay" aria-live="assertive">{goVisible ? 'Go!' : countdownText}</div>}<main>
     <nav><div className="brand"><Zap/> TYPING ARENA</div><span>REAL-TIME MULTIPLAYER</span></nav>
@@ -106,7 +110,20 @@ function App() {
       {room.status === 'lobby' ? <><p>Waiting for your crew to join. Share the code above.</p><div className="lobby-actions"><button onClick={() => socket.emit('player-ready', !self?.ready)}>{self?.ready ? 'Cancel ready' : 'Ready up'}</button>{room.hostId === socket.id && <span><button className="light" onMouseDown={e => e.preventDefault()} onClick={() => socket.emit('start-race')} disabled={!allReady} title={allReady ? 'Start race' : readyHint}>Start race</button>{!allReady && <small>{readyHint}</small>}</span>}</div></> : room.status === 'countdown' ? <div className="countdown-spacer"/> : room.status === 'racing' ? <>
         <div className="typing-stats"><span>{self?.wpm || 0} <small>WPM</small></span><span>{self?.accuracy ?? 100}% <small>ACCURACY</small></span><span>{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} <small>TIME</small></span></div>
         {!windowFocused && <div className="focus-hint">Click here to type</div>}{finishers.length > 0 && <div className="finish-feed" aria-live="polite">{finishers.map((p, i) => <span key={p.playerId} style={{'--finish-color':palette[i%palette.length]}}>✓ {p.name} finished · {(p.finishTime/1000).toFixed(2)}s</span>)}</div>}
-        <textarea ref={inputRef} className="typing-input" aria-label="Type the passage" rows={1} value={typed} disabled={room.status !== 'racing' || !!self?.finished} onChange={e => changeTyped(e.target.value)} onKeyDown={handleKeyDown} onPaste={e => e.preventDefault()} autoComplete="off" autoCapitalize="off" spellCheck="false"/><div className={`typing-panel ${room.settings?.mode === 'Code' ? 'code-panel' : ''}`} ref={passageRef} onClick={() => inputRef.current?.focus({ preventScroll: true })}><div ref={textRef} className={`typing-text ${room.settings?.mode === 'Code' ? 'code-passage' : ''}`}>{room.passage.split('').map((ch, i) => <span key={i} ref={el => charRefs.current[i] = el} className={`typing-char ${i < typed.length ? typed[i] === ch ? 'correct' : 'incorrect' : 'pending'} ${i === typed.length ? 'cursor' : ''} ${syntaxClass(room.passage, i)}`}>{ch}</span>)}{room.players.filter(p => p.id !== socket.id && !p.finished).map((p, i) => { const index = Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1); const target = charRefs.current[index]; return <span key={`ghost-${p.id}`} className="ghost-cursor" style={{ left: `${target?.offsetLeft || 0}px`, top: `${target?.offsetTop || 0}px`, background: palette[(room.players.indexOf(p)) % palette.length] }} title={`${p.name} · ${Math.round(p.progress || 0)}%`}/>; })}</div>{goVisible && <div className="go-overlay">Go!</div>}</div>
+        <textarea ref={inputRef} className="typing-input" aria-label="Type the passage" rows={1} value={typed} disabled={room.status !== 'racing' || !!self?.finished} onChange={e => changeTyped(e.target.value)} onKeyDown={handleKeyDown} onPaste={e => e.preventDefault()} autoComplete="off" autoCapitalize="off" spellCheck="false"/>
+        <div className={`typing-panel ${room.settings?.mode === 'Code' ? 'code-panel' : ''}`} ref={passageRef} onClick={() => inputRef.current?.focus({ preventScroll: true })}>
+          <div ref={textRef} className={`typing-text ${room.settings?.mode === 'Code' ? 'code-passage' : ''}`}>
+            {room.settings?.mode === 'Code' ? room.passage.split('').map((ch, i) => renderCharacter(ch, i)) : splitEnglishPassage(room.passage).map(({ text, start, isWord }) => isWord
+              ? <span key={start} className="typing-word">{text.split('').map((ch, i) => renderCharacter(ch, start + i))}</span>
+              : <React.Fragment key={start}>{text.split('').map((ch, i) => renderCharacter(ch, start + i, true))}</React.Fragment>)}
+            {room.players.filter(p => p.id !== socket.id && !p.finished).map(p => {
+              const index = Math.min(Math.floor((p.progress || 0) / 100 * room.passage.length), room.passage.length - 1);
+              const target = charRefs.current[index]?.getBoundingClientRect(), text = textRef.current?.getBoundingClientRect();
+              return <span key={`ghost-${p.id}`} className="ghost-cursor" style={{ left: `${target && text ? target.left - text.left : 0}px`, top: `${target && text ? target.top - text.top : 0}px`, background: palette[room.players.indexOf(p) % palette.length] }} title={`${p.name} · ${Math.round(p.progress || 0)}%`}/>;
+            })}
+          </div>
+          {goVisible && <div className="go-overlay">Go!</div>}
+        </div>
       </> : <div className="results"><h2>Race results</h2><p className="score-formula">Score = WPM × (accuracy / 100)</p>{results.map(p => <article key={p.id}><b>#{p.rank} {p.name}</b><span>{Number(p.score).toFixed(2)} score · {(p.finishTime / 1000).toFixed(2)}s · {Number(p.wpm).toFixed(1)} WPM · {Number(p.accuracy).toFixed(2)}% accuracy</span></article>)}{unranked.length > 0 && <><h3>Unranked (under 80% accuracy)</h3>{unranked.map(p => <article key={p.id}><b>{p.name}</b><span>{Number(p.score).toFixed(2)} score · {(p.finishTime / 1000).toFixed(2)}s · {Number(p.wpm).toFixed(1)} WPM · {Number(p.accuracy).toFixed(2)}% accuracy</span></article>)}</>}{room.hostId === socket.id && <button onMouseDown={e => e.preventDefault()} onClick={startRaceAgain}>Race again</button>}</div>}
     </section>}</main></>;
 }

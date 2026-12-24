@@ -8,3 +8,6 @@
 .typing-input{width:1px;min-height:0;height:1px;resize:none;overflow:hidden}
 .typing-panel{scroll-behavior:smooth}.typing-panel.code-panel{height:280px}@media(max-width:600px){.typing-panel{height:140px}.typing-panel.code-panel{height:223px}}
 .score-formula{color:#68829a;font:12px 'DM Mono',monospace;margin:-8px 0 16px}
+
+/* English wraps at spaces; code retains its original whitespace layout. */
+.typing-text:not(.code-passage){display:block;white-space:normal}.typing-word{display:inline-block;white-space:nowrap}.typing-space{white-space:pre-wrap}
