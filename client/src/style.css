@@ -11,3 +11,22 @@
 
 /* English wraps at spaces; code retains its original whitespace layout. */
 .typing-text:not(.code-passage){display:block;white-space:normal}.typing-word{display:inline-block;white-space:nowrap}.typing-space{white-space:pre-wrap}
+
+/* Fade panel edges into the light blue page background. */
+.typing-panel,.players article,.typing-stats,.race-stats,.results,.passage{
+  background-color:transparent;
+  background-image:radial-gradient(ellipse at 15% 35%,rgb(255 255 255 / .22),transparent 58%),radial-gradient(ellipse at 85% 68%,rgb(255 255 255 / .2),transparent 60%);
+  border:0;
+  border-radius:28px;
+  box-shadow:inset 0 0 26px 5px rgb(255 255 255 / .36),0 0 28px 7px rgb(255 255 255 / .32);
+}
+.race-stats{padding:14px 18px}
+.results article{border-bottom:0}
+.typing-char.pending{color:#536d82}
+.typing-char.incorrect{color:#b52c3c!important;background:#ffe2e5}
+@media(max-width:600px){
+  .typing-panel,.players article,.typing-stats,.race-stats,.results,.passage{
+    border-radius:22px;
+    box-shadow:inset 0 0 18px 4px rgb(255 255 255 / .36),0 0 18px 5px rgb(255 255 255 / .3);
+  }
+}

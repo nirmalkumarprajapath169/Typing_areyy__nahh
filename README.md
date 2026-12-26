@@ -2,6 +2,14 @@
 
 Typing Arena is a React/Vite client with an Express and Socket.IO backend.
 
+## Race experience
+
+- English passages keep each word together when wrapping, and the visible passage follows the typing cursor line by line.
+- Code passages retain their indentation and line breaks. The hidden typing input drives character feedback, caret movement, and multiplayer progress.
+- The race screen shows live WPM, accuracy, player progress, and other players' passage cursors. Completed results rank players by `WPM × (accuracy / 100)`, with an 80% accuracy minimum.
+- Passage, player, stats, and results areas use soft white gradients over the light blue background. Their styling adapts to desktop and mobile widths.
+- Rooms, ready state, countdown, passage selection, race progress, and completion are managed by the Socket.IO backend. Room and result data are kept in memory while the backend runs.
+
 ## Run locally
 
 1. Install the root, server, and client dependencies (`npm install`, `npm --prefix server install`, and `npm --prefix client install`).
